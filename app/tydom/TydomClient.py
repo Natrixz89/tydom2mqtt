@@ -6,7 +6,6 @@ import re
 import logging
 import os
 import ssl
-import sys
 
 import websockets
 import requests
@@ -38,6 +37,9 @@ DIGEST_FIELD = re.compile(
 # 60 s. That is far below the default 300 s polling interval, and protocol
 # level pings do not reset the hub's timer: only an application message does.
 LOCAL_KEEPALIVE_INTERVAL = 30
+
+# Seconds to wait for the hub, or the Delta Dore cloud, to answer
+HANDSHAKE_TIMEOUT = 15
 
 
 class TydomClient:
@@ -124,7 +126,7 @@ class TydomClient:
     ):
         """get tydom credentials from Delta Dore"""
         try:
-            response = requests.get(DELTADORE_AUTH_URL)
+            response = requests.get(DELTADORE_AUTH_URL, timeout=HANDSHAKE_TIMEOUT)
 
             json_response = response.json()
             response.close()
@@ -144,6 +146,7 @@ class TydomClient:
                 url=signin_url,
                 headers={"Content-Type": ct_header},
                 data=body,
+                timeout=HANDSHAKE_TIMEOUT,
             )
 
             json_response = response.json()
@@ -157,6 +160,7 @@ class TydomClient:
                     DELTADORE_SITE_LIST,
                     headers={"Authorization": f"Bearer {access_token}"},
                     params=params,
+                    timeout=HANDSHAKE_TIMEOUT,
                 )
                 known_sites = {}
                 for site in response.json()["site_access_list"]:
@@ -185,6 +189,7 @@ class TydomClient:
             response = requests.get(
                 DELTADORE_API_SITES + macaddress,
                 headers={"Authorization": f"Bearer {access_token}"},
+                timeout=HANDSHAKE_TIMEOUT,
             )
 
             json_response = response.json()
@@ -207,8 +212,8 @@ class TydomClient:
             logger.info(e)
             return macaddress, None
 
-    async def connect(self):
-        logger.info("Connecting to tydom")
+    def _request_challenge(self):
+        """First handshake: return the hub's authentication challenge, if any."""
         http_headers = {
             "Connection": "Upgrade",
             "Upgrade": "websocket",
@@ -217,33 +222,32 @@ class TydomClient:
             "Sec-WebSocket-Key": self.generate_random_key(),
             "Sec-WebSocket-Version": "13",
         }
-        conn = http.client.HTTPSConnection(self.host, 443, context=self.ssl_context)
-
-        # Get first handshake
-        conn.request(
-            "GET",
-            "/mediation/client?mac={}&appli=1".format(self.mac),
-            None,
-            http_headers,
+        conn = http.client.HTTPSConnection(
+            self.host, 443, context=self.ssl_context, timeout=HANDSHAKE_TIMEOUT
         )
-        res = conn.getresponse()
-        conn.close()
+        try:
+            conn.request(
+                "GET",
+                "/mediation/client?mac={}&appli=1".format(self.mac),
+                None,
+                http_headers,
+            )
+            res = conn.getresponse()
+            logger.debug("Response code %s, headers %s", res.getcode(), res.headers)
+            return res.headers.get("WWW-Authenticate")
+        finally:
+            conn.close()
 
-        logger.debug("Response headers")
-        logger.debug(res.headers)
+    async def connect(self):
+        """Connect to the hub. Raises when it fails: the caller retries."""
+        logger.info("Connecting to tydom")
 
-        logger.debug("Response code")
-        logger.debug(res.getcode())
-
-        # Read response
-        logger.debug("response")
-        logger.debug(res.read())
-        res.read()
+        # Blocking call: in a thread, so an unreachable hub does not freeze MQTT
+        challenge = await asyncio.to_thread(self._request_challenge)
 
         # Get authentication. Some installations answer without a challenge:
         # there is then nothing to authenticate against.
         websocket_headers = {}
-        challenge = res.headers.get("WWW-Authenticate")
         if challenge:
             websocket_headers = {"Authorization": self.build_digest_headers(challenge)}
 
@@ -284,7 +288,7 @@ class TydomClient:
                     "were most likely rejected: check TYDOM_MAC and "
                     "TYDOM_PASSWORD."
                 )
-            sys.exit(1)
+            raise
 
     async def disconnect(self):
         self.stop_keepalive()

@@ -119,6 +119,7 @@ class Boiler:
             self.config["action_topic"] = action_topic.format(id=self.id)
 
         self.config["unique_id"] = self.id
+        self.config["device"] = self.device
 
         if self.mqtt is not None:
             self.mqtt.mqtt_client.publish(

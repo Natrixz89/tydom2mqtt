@@ -1,3 +1,4 @@
+import asyncio
 import json
 import logging
 import socket
@@ -22,6 +23,10 @@ logger = logging.getLogger(__name__)
 
 tydom_topic = "+/tydom/#"
 refresh_topic = "homeassistant/requests/tydom/refresh"
+
+# Wait between two connection attempts to the broker
+RETRY_DELAY_MIN = 1
+RETRY_DELAY_MAX = 60
 
 
 class MqttClient:
@@ -50,7 +55,12 @@ class MqttClient:
         self.health_state = HealthState()
 
     async def connect(self):
-        try:
+        """Connect to the broker, retrying until it answers.
+
+        gmqtt only reconnects by itself once a first connection succeeded.
+        """
+        delay = RETRY_DELAY_MIN
+        while True:
             logger.info(
                 "Connecting to mqtt broker (host=%s, port=%s, user=%s, ssl=%s)",
                 self.broker_host,
@@ -64,12 +74,20 @@ class MqttClient:
             client.on_message = self.on_message
             client.on_disconnect = self.on_disconnect
             client.set_auth_credentials(self.user, self.password)
-            await client.connect(self.broker_host, self.port, self.ssl)
-            logger.info("Connected to mqtt broker")
-            self.mqtt_client = client
-            return self.mqtt_client
-        except Exception as e:
-            logger.warning("MQTT connection error : %s", e)
+            try:
+                await client.connect(self.broker_host, self.port, self.ssl)
+                logger.info("Connected to mqtt broker")
+                self.mqtt_client = client
+                return self.mqtt_client
+            except Exception as e:
+                logger.warning("MQTT connection error : %s (retry in %s s)", e, delay)
+            try:
+                # Stop the retries gmqtt may have scheduled for this client
+                await client.disconnect()
+            except Exception as e:
+                logger.debug("Error when dropping the mqtt client (%s)", e)
+            await asyncio.sleep(delay)
+            delay = min(delay * 2, RETRY_DELAY_MAX)
 
     def on_connect(self, client, flags, rc, properties):
         try:

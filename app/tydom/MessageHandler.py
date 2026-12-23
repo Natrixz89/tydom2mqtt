@@ -1269,36 +1269,23 @@ class MessageHandler:
                 state = None
                 sos_state = False
                 try:
-                    if (
-                        "alarmState" in attr_alarm and attr_alarm["alarmState"] == "ON"
-                    ) or (
-                        "alarmState" in attr_alarm and attr_alarm["alarmState"]
-                    ) == "QUIET":
-                        state = "triggered"
+                    alarm_state = attr_alarm.get("alarmState")
+                    alarm_mode = attr_alarm.get("alarmMode")
+                    # Sent as a string or as a JSON boolean
+                    sos_state = attr_alarm.get("alarmSOS") in (True, "true")
 
-                    elif (
-                        "alarmState" in attr_alarm
-                        and attr_alarm["alarmState"] == "DELAYED"
-                    ):
+                    # A sounding alarm wins over the mode: it stays armed
+                    # meanwhile, and both can come in the same message
+                    if sos_state or alarm_state in ("ON", "QUIET"):
+                        state = "triggered"
+                    elif alarm_state == "DELAYED":
                         state = "pending"
-
-                    if "alarmSOS" in attr_alarm and attr_alarm["alarmSOS"] == "true":
-                        state = "triggered"
-                        sos_state = True
-
-                    elif "alarmMode" in attr_alarm and attr_alarm["alarmMode"] == "ON":
+                    elif alarm_mode == "ON":
                         state = "armed_away"
-                    elif "alarmMode" in attr_alarm and attr_alarm["alarmMode"] in (
-                        "ZONE",
-                        "PART",  # Tyxal 1st generation (CSX 40) partial arming
-                    ):
+                    # PART: Tyxal 1st generation (CSX 40) partial arming
+                    elif alarm_mode in ("ZONE", "PART"):
                         state = "armed_home"
-                    elif "alarmMode" in attr_alarm and attr_alarm["alarmMode"] == "OFF":
-                        state = "disarmed"
-                    elif (
-                        "alarmMode" in attr_alarm
-                        and attr_alarm["alarmMode"] == "MAINTENANCE"
-                    ):
+                    elif alarm_mode in ("OFF", "MAINTENANCE"):
                         state = "disarmed"
 
                     if sos_state:

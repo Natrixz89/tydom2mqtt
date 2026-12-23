@@ -218,8 +218,15 @@ class Configuration:
                 self.tydom_mac,
                 self.deltadore_site_name,
             )
-            self.tydom_password = tydom_password
             self.tydom_mac = tydom_mac
+            if tydom_password:
+                self.tydom_password = tydom_password
+            else:
+                # Delta Dore can be down while a local hub works fine
+                logger.warning(
+                    "Could not get the Tydom password from Delta Dore: "
+                    "using TYDOM_PASSWORD instead, if set"
+                )
 
     def validate(self):
         configuration_to_print = copy.copy(self)
