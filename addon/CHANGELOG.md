@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.6.0-fixes.4
+
+- Each thermostat has its own availability: it becomes unavailable when the hub has had no current temperature for 30 minutes
+- With thermostats, all devices are read at every poll (5 minutes by default) instead of every hour
+
 ## 3.6.0-fixes.3
 
 - Devices are shown as unavailable when tydom2mqtt stops, or when the hub is away for more than 30 seconds
