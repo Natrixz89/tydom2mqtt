@@ -98,6 +98,15 @@ class Sensor:
             )
             self.config_topic = binary_sensor_config_topic.format(id=self.id)
 
+            # Only valid on binary sensors: Home Assistant rejects these
+            # classes on text sensors such as openState
+            if elem_name == "motionDetect":
+                self.device_class = "motion"
+            elif elem_name == "intrusionDetect":
+                self.device_class = tydom_attributes_payload.get(
+                    "opening_class", "door"
+                )
+
             # Health / defect flags: proper class, kept out of main dashboards
             if elem_name in binary_diagnostic_classes:
                 self.device_class = binary_diagnostic_classes[elem_name]
