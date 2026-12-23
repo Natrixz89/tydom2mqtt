@@ -14,11 +14,26 @@ from sensors.Sensor import Sensor
 from sensors.Switch import Switch
 from sensors.ShHvac import ShHvac
 from sensors.AutomaticDoor import AutomaticDoor
+from sensors import AlarmHistory
+
+# Alarm attributes whose change triggers a reading of the Tyxal logs
+ALARM_LOG_TRIGGERS = (
+    "alarmMode",
+    "alarmState",
+    "systAlarmDefect",
+    "systBatteryDefect",
+    "unitBatteryDefect",
+    "systSupervisionDefect",
+    "systOpenIssue",
+    "unitAutoProtect",
+    "systAutoProtect",
+)
 
 logger = logging.getLogger(__name__)
 
 # Dicts
 deviceAlarmKeywords = [
+    "systAlarmDefect",  # alarm memory: triggered alarm not acknowledged yet
     "alarmMode",
     "alarmState",
     "alarmSOS",
@@ -515,6 +530,13 @@ class MessageHandler:
     async def parse_cmeta_data(self, parsed):
         for i in parsed:
             for endpoint in i["endpoints"]:
+                # Remember which cdata commands each endpoint accepts: the alarm
+                # needs it to pick the right command set (see Alarm.put_alarm_state)
+                self.tydom_client.set_cdata_commands(
+                    i["id"],
+                    endpoint["id"],
+                    [elem["name"] for elem in endpoint.get("cmetadata", [])],
+                )
                 if len(endpoint["cmetadata"]) > 0:
                     for elem in endpoint["cmetadata"]:
                         device_id = i["id"]
@@ -1021,8 +1043,9 @@ class MessageHandler:
 
                     elif "alarmMode" in attr_alarm and attr_alarm["alarmMode"] == "ON":
                         state = "armed_away"
-                    elif (
-                        "alarmMode" in attr_alarm and attr_alarm["alarmMode"] == "ZONE"
+                    elif "alarmMode" in attr_alarm and attr_alarm["alarmMode"] in (
+                        "ZONE",
+                        "PART",  # Tyxal 1st generation (CSX 40) partial arming
                     ):
                         state = "armed_home"
                     elif "alarmMode" in attr_alarm and attr_alarm["alarmMode"] == "OFF":
@@ -1035,6 +1058,29 @@ class MessageHandler:
 
                     if sos_state:
                         logger.warning("SOS !")
+
+                    # Tyxal logs: read them only when a watched value changes
+                    # (the Tydom stops serving them when polled too often)
+                    self.tydom_client.register_alarm(
+                        attr_alarm["device_id"],
+                        attr_alarm["endpoint_id"],
+                        self.mqtt_client,
+                    )
+                    snapshot = self.tydom_client.alarm_snapshot
+                    changed = [
+                        k
+                        for k in ALARM_LOG_TRIGGERS
+                        if k in attr_alarm
+                        and snapshot.get(k, attr_alarm[k]) != attr_alarm[k]
+                    ]
+                    for k in ALARM_LOG_TRIGGERS:
+                        if k in attr_alarm:
+                            snapshot[k] = attr_alarm[k]
+                    if changed and self.tydom_client.alarm_supports_history(
+                        attr_alarm["device_id"], attr_alarm["endpoint_id"]
+                    ):
+                        logger.debug("Alarm %s changed, reading Tyxal logs", changed)
+                        self.tydom_client.schedule_alarm_logs()
 
                     # alarm shall be update Whatever its state because sensor
                     # can be updated without any state
@@ -1075,6 +1121,19 @@ class MessageHandler:
                         )
 
                         for elem in endpoint["cdata"]:
+                            if elem.get("name") == "histo":
+                                values = elem.get("values", {})
+                                await AlarmHistory.handle(
+                                    values,
+                                    device_id,
+                                    endpoint_id,
+                                    self.mqtt_client,
+                                    log=elem.get("parameters", {}).get(
+                                        "type", "EVENTS"
+                                    ),
+                                )
+                                self.tydom_client.history_frame(values.get("index"))
+                                continue
                             if type_of_id == "conso":
                                 if elem["name"] == "energyIndex":
                                     device_class_of_id = "energy"
