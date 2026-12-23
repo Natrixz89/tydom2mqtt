@@ -1316,7 +1316,13 @@ class MessageHandler:
     async def parse_devices_cdata(self, parsed):
         for i in parsed:
             for endpoint in i["endpoints"]:
-                if endpoint["error"] == 0 and len(endpoint["cdata"]) > 0:
+                if endpoint.get("error") == 0 and endpoint.get("cdata"):
+                    if all(entry == {"EOR": True} for entry in endpoint["cdata"]):
+                        logger.debug(
+                            "parse_devices_cdata(%s) : message ignored", parsed
+                        )
+                        continue
+
                     try:
                         device_id = i["id"]
                         endpoint_id = endpoint["id"]
@@ -1346,6 +1352,16 @@ class MessageHandler:
                                 self.tydom_client.history_frame(values.get("index"))
                                 continue
                             if type_of_id == "conso":
+                                if elem.get("status") in ("srcNOK", "destNOK"):
+                                    logger.debug(
+                                        "parse_devices_cdata(%s) : message type=%s name=%s ignored for status=%s",
+                                        parsed,
+                                        elem["name"],
+                                        type_of_id,
+                                        elem["status"],
+                                    )
+                                    continue
+
                                 if elem["name"] == "energyIndex":
                                     device_class_of_id = "energy"
                                     state_class_of_id = "total_increasing"
