@@ -1,5 +1,6 @@
 import asyncio
 import json
+from unittest.mock import AsyncMock, MagicMock
 
 from sensors.Alarm import Alarm
 
@@ -26,8 +27,10 @@ ATTRIBUTES = {
 }
 
 
-def _published_config(alarm_pin):
+def _published_config(alarm_pin, first_gen=False):
     mqtt = _FakeMqtt()
+    mqtt.tydom = MagicMock()
+    mqtt.tydom.alarm_uses_data_commands.return_value = first_gen
     alarm = Alarm(
         "disarmed", alarm_pin=alarm_pin, tydom_attributes=ATTRIBUTES, mqtt=mqtt
     )
@@ -39,7 +42,37 @@ def _published_config(alarm_pin):
 def test_no_pin_does_not_publish_null_code():
     """Home Assistant rejects "code": null and drops the alarm entity."""
     config = _published_config(alarm_pin=None)
+    assert config["code"] == "REMOTE_CODE"
+    assert config["code_arm_required"] is True
+    assert config["code_disarm_required"] is True
+
+
+def test_first_generation_unit_is_not_asked_for_a_pin():
+    config = _published_config(alarm_pin=None, first_gen=True)
     assert "code" not in config
+    assert config["code_arm_required"] is False
+
+
+def test_code_typed_in_home_assistant_reaches_the_alarm_but_not_the_logs(
+    monkeypatch, caplog
+):
+    from mqtt.MqttClient import MqttClient
+
+    put_state = AsyncMock()
+    monkeypatch.setattr(Alarm, "put_alarm_state", put_state)
+    client = MqttClient(tydom=MagicMock())
+    topic = "alarm_control_panel/tydom/1_2/set_alarm_state"
+    with caplog.at_level("DEBUG"):
+        asyncio.run(
+            client.on_message(
+                None, topic, b'{"action": "DISARM", "code": "4321"}', 0, {}
+            )
+        )
+        asyncio.run(client.on_message(None, topic, b"ARM_AWAY", 0, {}))
+    typed, raw = (c.kwargs for c in put_state.await_args_list)
+    assert (typed["asked_state"], typed["pin"]) == ("DISARM", "4321")
+    assert (raw["asked_state"], raw["pin"]) == ("ARM_AWAY", None)
+    assert "4321" not in caplog.text
 
 
 def test_pin_configured_keeps_config_unchanged():

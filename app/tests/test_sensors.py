@@ -21,8 +21,9 @@ def _alarm_config(alarm_pin):
 @pytest.mark.parametrize("alarm_pin", [None, "123456"])
 def test_alarm_config_never_publishes_null_code(alarm_pin):
     config = _alarm_config(alarm_pin)
-    assert "code" not in config
-    assert config["code_arm_required"] is False
+    assert config.get("code", "") is not None
+    # No configured PIN: Home Assistant asks for it (PR #272)
+    assert config["code_arm_required"] is (alarm_pin is None)
 
 
 @pytest.mark.parametrize("mode,expected_setpoint", [("cool", "26"), ("heat", "16")])

@@ -25,6 +25,13 @@ class Alarm:
         self.mqtt = mqtt
         self.alarm_pin = alarm_pin
 
+    def _works_without_pin(self):
+        """Tyxal 1st generation units (CSX 40) take commands without any PIN."""
+        tydom_client = getattr(self.mqtt, "tydom", None)
+        return tydom_client is not None and tydom_client.alarm_uses_data_commands(
+            self.device_id, self.endpoint_id
+        )
+
     async def setup(self):
         self.device = {
             "manufacturer": "Delta Dore",
@@ -38,7 +45,7 @@ class Alarm:
             "device": self.device,
             "command_topic": alarm_command_topic.format(id=self.id),
             "state_topic": alarm_state_topic.format(id=self.id),
-            # The Tydom PIN is sent to the gateway by tydom2mqtt itself, so
+            # With a configured PIN, tydom2mqtt sends it to the gateway itself, so
             # Home Assistant must not ask for (nor validate) a code. Never
             # publish `"code": null`: HA rejects the whole discovery payload.
             "code_arm_required": False,
@@ -47,9 +54,15 @@ class Alarm:
         }
         self.config_alarm_topic = alarm_config_topic.format(id=self.id)
 
-        # No "code" key when no PIN is configured: Home Assistant rejects
-        # "code": null, and the whole alarm entity then disappears ("no longer
-        # provided by the MQTT integration").
+        if not self.alarm_pin and not self._works_without_pin():
+            # No configured PIN: let Home Assistant ask for it and forward it
+            self.config["code"] = "REMOTE_CODE"
+            self.config["command_template"] = (
+                '{ "action": "{{ action }}", "code": "{{ code }}" }'
+            )
+            self.config["code_arm_required"] = True
+            self.config["code_disarm_required"] = True
+            self.config["code_trigger_required"] = True
 
         self.config["json_attributes_topic"] = alarm_attributes_topic.format(id=self.id)
 
@@ -100,7 +113,13 @@ class Alarm:
 
     @staticmethod
     async def put_alarm_state(
-        tydom_client, device_id, alarm_id, home_zone, night_zone, asked_state=None
+        tydom_client,
+        device_id,
+        alarm_id,
+        home_zone,
+        night_zone,
+        asked_state=None,
+        pin=None,
     ):
         if asked_state == "READ_HISTORY":
             tydom_client.schedule_alarm_logs(delay=1)
@@ -140,7 +159,11 @@ class Alarm:
             zone_id = None
 
         await tydom_client.put_alarm_cdata(
-            device_id=device_id, alarm_id=alarm_id, value=value, zone_id=zone_id
+            device_id=device_id,
+            alarm_id=alarm_id,
+            value=value,
+            zone_id=zone_id,
+            pin=pin,
         )
 
     @staticmethod
