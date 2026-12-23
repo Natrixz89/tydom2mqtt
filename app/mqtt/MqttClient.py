@@ -6,7 +6,7 @@ import sys
 import time
 from datetime import datetime
 
-from gmqtt import Client as MQTTClient
+from .DiscoveryClient import OFFLINE, ONLINE, STATUS_TOPIC, DiscoveryClient
 
 from sensors.Alarm import Alarm
 from sensors.Boiler import Boiler
@@ -27,6 +27,10 @@ refresh_topic = "homeassistant/requests/tydom/refresh"
 # Wait between two connection attempts to the broker
 RETRY_DELAY_MIN = 1
 RETRY_DELAY_MAX = 60
+
+# The hub often drops the connection for a few seconds: only report it as
+# offline when it stays away longer than this.
+OFFLINE_GRACE_PERIOD = 30
 
 
 class MqttClient:
@@ -53,6 +57,9 @@ class MqttClient:
         self.home_zone = home_zone
         self.night_zone = night_zone
         self.health_state = HealthState()
+        self.status = OFFLINE
+        self._offline_task = None
+        self._resync_task = None
 
     async def connect(self):
         """Connect to the broker, retrying until it answers.
@@ -69,7 +76,7 @@ class MqttClient:
                 self.ssl,
             )
             address = socket.gethostname() + str(datetime.fromtimestamp(time.time()))
-            client = MQTTClient(address)
+            client = DiscoveryClient(address)
             client.on_connect = self.on_connect
             client.on_message = self.on_message
             client.on_disconnect = self.on_disconnect
@@ -95,8 +102,42 @@ class MqttClient:
             client.subscribe("homeassistant/status", qos=0)
             client.subscribe(tydom_topic, qos=0)
             self.health_state.update_mqtt_status(True)
+            # Replaces the last will the broker published in the meantime
+            client.publish(STATUS_TOPIC, self.status, qos=1, retain=True)
+            if self.mqtt_client is not None:
+                logger.info("Reconnected to mqtt broker, reading all devices again")
+                self._resync_task = asyncio.ensure_future(self._resync())
         except Exception as e:
             logger.info("Mqtt connection error (%s)", e)
+
+    async def _resync(self):
+        """Publish again what changed, or what the broker forgot, meanwhile."""
+        try:
+            await self.tydom.get_data()
+        except Exception as e:
+            # Hub away too: everything is read again when it comes back
+            logger.debug("Unable to read the devices again (%s)", e)
+
+    def set_hub_connected(self, connected):
+        """Tell Home Assistant whether the Tydom states can be trusted."""
+        if self._offline_task is not None and connected:
+            self._offline_task.cancel()
+            self._offline_task = None
+        if connected:
+            self._publish_status(ONLINE)
+        elif self.status == ONLINE and self._offline_task is None:
+            self._offline_task = asyncio.ensure_future(self._go_offline())
+
+    async def _go_offline(self):
+        await asyncio.sleep(OFFLINE_GRACE_PERIOD)
+        self._offline_task = None
+        logger.warning("Tydom hub is away: its devices are now unavailable")
+        self._publish_status(OFFLINE)
+
+    def _publish_status(self, status):
+        self.status = status
+        if self.mqtt_client is not None:
+            self.mqtt_client.publish(STATUS_TOPIC, status, qos=1, retain=True)
 
     async def on_message(self, client, topic, payload, qos, properties):
         if "update" in str(topic):

@@ -51,6 +51,7 @@ def test_listener_keeps_retrying_with_a_growing_delay(main_module, monkeypatch, 
     )
     sleep = AsyncMock()
     monkeypatch.setattr(main_module, "tydom_client", client)
+    monkeypatch.setattr(main_module, "mqtt_client", MagicMock())
     monkeypatch.setattr(main_module.asyncio, "sleep", sleep)
     with pytest.raises(_Stop):
         asyncio.run(main_module.listen_tydom())
@@ -80,7 +81,7 @@ def test_broker_is_retried_until_it_answers(monkeypatch):
     clients = [MagicMock(disconnect=AsyncMock()) for _ in range(3)]
     for client, result in zip(clients, [OSError("refused"), OSError("refused"), None]):
         client.connect = AsyncMock(side_effect=[result])
-    monkeypatch.setattr(mqtt_module, "MQTTClient", MagicMock(side_effect=clients))
+    monkeypatch.setattr(mqtt_module, "DiscoveryClient", MagicMock(side_effect=clients))
     monkeypatch.setattr(mqtt_module.asyncio, "sleep", AsyncMock())
     mqtt = mqtt_module.MqttClient()
     asyncio.run(mqtt.connect())

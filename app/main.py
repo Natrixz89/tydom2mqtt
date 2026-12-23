@@ -62,6 +62,7 @@ async def listen_tydom():
         try:
             await tydom_client.connect()
             await tydom_client.setup()
+            mqtt_client.set_hub_connected(True)
             while True:
                 try:
                     incoming_bytes_str = await asyncio.wait_for(
@@ -89,6 +90,7 @@ async def listen_tydom():
         except Exception as e:
             logger.error("Tydom connection error (%s: %s)", type(e).__name__, e)
 
+        mqtt_client.set_hub_connected(False)
         try:
             await tydom_client.disconnect()
         except Exception as e:
