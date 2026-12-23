@@ -2,6 +2,7 @@ import asyncio
 import base64
 import http.client
 import json
+import re
 import logging
 import os
 import re
@@ -478,7 +479,11 @@ class TydomClient:
             )
 
             a_bytes = bytes(str_request, "ascii")
-            logger.debug("Sending message to tydom (%s %s) PUT cdata", body)
+            logger.debug(
+                "Sending message to tydom (PUT cdata %s), body %s",
+                cmd,
+                re.sub(r'"pwd":"[^"]*"', '"pwd":"****"', body),
+            )
 
             try:
                 await self.connection.send(a_bytes)
