@@ -34,7 +34,7 @@ class Switch:
     async def setup(self):
         self.device = {
             "manufacturer": "Delta Dore",
-            "model": "Porte",
+            "model": "Switch",
             "name": self.name,
             "identifiers": self.id,
         }
