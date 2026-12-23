@@ -115,6 +115,7 @@ def test_keepalive_is_enabled_for_local_connections_only():
     assert _client().keepalive_interval == 30
     assert _client("mediation.tydom.com").keepalive_interval is None
 
+
 # /devices/cmeta is re-parsed on every reconnect and periodic config refresh:
 # the poll list must not accumulate duplicates.
 def test_add_poll_device_url_skips_duplicates():

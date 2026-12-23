@@ -106,6 +106,7 @@ Here is a (not simple but feasible) [`tutorial to get your tydom password`](http
 the password is then fetched automatically from Delta Dore.
 
 ?> `TYDOM_ALARM_PIN` is only needed to arm / disarm a Tydom alarm from Home Assistant.
+Leave it empty to type the PIN in Home Assistant each time instead of storing it in the configuration.
 
 ?> `THERMOSTAT_CUSTOM_PRESETS` can be set from the add-on options as a JSON string,
 e.g. `{"ECO": "17", "COMFORT": "20"}` (see [configuration](/configuration/)).

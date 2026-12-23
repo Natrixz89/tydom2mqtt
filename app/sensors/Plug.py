@@ -21,18 +21,15 @@ class Plug:
         self.id = self.attributes["id"]
         self.name = self.attributes["plug_name"]
 
-        try:
-            self.current_state = self.attributes["plugCmd"]
-        except Exception as e:
-            logger.warning(e)
-            self.current_state = None
+        # Power readings are pushed without the ON / OFF state
+        self.current_state = self.attributes.get("plugCmd")
         self.set_state = set_state
         self.mqtt = mqtt
 
     async def setup(self):
         self.device = {
             "manufacturer": "Delta Dore",
-            "model": "Prise",
+            "model": "Plug",
             "name": self.name,
             "identifiers": self.id,
         }
@@ -47,14 +44,13 @@ class Plug:
             "state_on": "ON",
             "payload_off": "OFF",
             "state_off": "OFF",
-            "retain": True,
-            "optimistic": True,
+            "retain": False,
             "device": self.device,
         }
 
         if self.mqtt is not None:
             self.mqtt.mqtt_client.publish(
-                self.config_topic, json.dumps(self.config), qos=0, retain=False
+                self.config_topic, json.dumps(self.config), qos=0, retain=True
             )
 
     async def update(self):
@@ -71,9 +67,10 @@ class Plug:
         )
 
         if self.mqtt is not None:
-            self.mqtt.mqtt_client.publish(
-                self.state_topic, self.current_state, qos=0, retain=True
-            )
+            if self.current_state is not None:
+                self.mqtt.mqtt_client.publish(
+                    self.state_topic, self.current_state, qos=0, retain=True
+                )
             self.mqtt.mqtt_client.publish(
                 self.config["json_attributes_topic"],
                 self.attributes,
@@ -106,5 +103,6 @@ class Plug:
     async def put_plug_state(tydom_client, device_id, plug_id, plug_state):
         logger.info("%s %s %s", plug_id, "plug_state", plug_state)
         if not (plug_state == ""):
-            await tydom_client.put_devices_data(device_id, plug_id, "plugCmd", plug_state)
-
+            await tydom_client.put_devices_data(
+                device_id, plug_id, "plugCmd", plug_state
+            )

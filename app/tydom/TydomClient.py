@@ -5,7 +5,6 @@ import json
 import re
 import logging
 import os
-import re
 import ssl
 import sys
 
@@ -120,7 +119,9 @@ class TydomClient:
             self.keepalive_interval = LOCAL_KEEPALIVE_INTERVAL
 
     @staticmethod
-    def getTydomCredentials(login: str, password: str, macaddress: str, site_name: str = None):
+    def getTydomCredentials(
+        login: str, password: str, macaddress: str, site_name: str = None
+    ):
         """get tydom credentials from Delta Dore"""
         try:
             response = requests.get(DELTADORE_AUTH_URL)

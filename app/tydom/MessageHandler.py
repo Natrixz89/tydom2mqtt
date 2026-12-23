@@ -854,20 +854,22 @@ class MessageHandler:
                             if client is not None:
                                 client.publish(
                                     f"tydom/{device_id}/endpoints/{endpoint_id}/data/action",
-                                    json.dumps({
-                                        "name": "action",
-                                        "value": element_value,
-                                        "event_type": (
-                                            "long_press_end" if element_value.endswith("_LONG")
-                                            else "press_end"
-                                        ),
-                                    }),
+                                    json.dumps(
+                                        {
+                                            "name": "action",
+                                            "value": element_value,
+                                            "event_type": (
+                                                "long_press_end"
+                                                if element_value.endswith("_LONG")
+                                                else "press_end"
+                                            ),
+                                        }
+                                    ),
                                     qos=0,
                                     retain=False,
                                 )
                         except Exception:
                             logger.exception("Unable to publish transient Tydom action")
-
 
                     print_id = name_of_id if len(name_of_id) != 0 else device_id
 
@@ -1008,7 +1010,7 @@ class MessageHandler:
                             # Home Assistant typing and units, per element so
                             # each published sensor gets its own class / unit
                             element_meta = attr_sensor.setdefault("element_meta", {})
-                            if element_name == "outTemperature":
+                            if element_name in ("outTemperature", "ambientTemperature"):
                                 # Temperature in Celsius
                                 element_meta[element_name] = {
                                     "device_class": "temperature",

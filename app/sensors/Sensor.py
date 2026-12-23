@@ -18,7 +18,6 @@ binary_diagnostic_classes = {
     "calibrationDefect": "problem",
     "cmdDefect": "problem",
     "loadDefect": "problem",
-    "techSmokeDefect": "problem",
 }
 
 
