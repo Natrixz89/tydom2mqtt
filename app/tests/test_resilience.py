@@ -145,3 +145,18 @@ def test_thermostat_belongs_to_a_device():
     config = json.loads(published["homeassistant/climate/tydom/1_2/config"])
     assert config["device"]["identifiers"] == "1_2"
     assert config["device"]["name"] == "Device"
+
+
+@pytest.mark.parametrize("usage,reads", [("boiler", 1), ("shutter", 0)])
+def test_poll_reads_the_devices_when_there_are_thermostats(
+    main_module, monkeypatch, usage, reads
+):
+    client = MagicMock(
+        post_refresh=AsyncMock(side_effect=[None, _Stop()]), send_message=AsyncMock()
+    )
+    monkeypatch.setattr(main_module, "tydom_client", client)
+    monkeypatch.setattr(main_module, "device_type", {"2_1": usage})
+    monkeypatch.setattr(main_module.asyncio, "sleep", AsyncMock())
+    with pytest.raises(_Stop):
+        asyncio.run(main_module.poll_device_tydom())
+    assert client.send_message.await_count == reads

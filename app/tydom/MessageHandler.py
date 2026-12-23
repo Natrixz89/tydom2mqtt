@@ -803,6 +803,16 @@ class MessageHandler:
             logger.debug(parsed)
 
     async def parse_endpoint_data(self, endpoint, device_id):
+        # Before anything else: values that are not up to date are ignored below
+        unique_id = str(endpoint["id"]) + "_" + str(device_id)
+        if self.get_type_from_id(unique_id) == "boiler":
+            Boiler.update_availability(
+                str(device_id) + "_" + str(endpoint["id"]),
+                self.get_name_from_id(unique_id) or device_id,
+                endpoint,
+                self.mqtt_client,
+            )
+
         if endpoint["error"] == 0 and len(endpoint["data"]) > 0:
             try:
                 attr_alarm = {}

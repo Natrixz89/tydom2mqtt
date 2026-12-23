@@ -7,7 +7,7 @@ import websockets
 from configuration.Configuration import Configuration
 from mqtt.MqttClient import MqttClient
 from tydom.TydomClient import TydomClient
-from tydom.MessageHandler import MessageHandler
+from tydom.MessageHandler import MessageHandler, device_type
 from health.HealthState import HealthState
 from health.HealthServer import HealthServer
 
@@ -113,6 +113,9 @@ async def poll_device_tydom():
         try:
             await asyncio.sleep(tydom_client.polling_interval)
             await tydom_client.post_refresh()
+            # The hub mostly pushes changes: ask, to notice lost thermostats
+            if "boiler" in device_type.values():
+                await tydom_client.send_message("GET", "/devices/data")
             # Heartbeat after a successful refresh so a hung post_refresh()
             # goes stale and is detected instead of looking alive for a cycle.
             health_state.update_task_heartbeat("poll_device_tydom")

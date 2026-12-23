@@ -1,3 +1,4 @@
+import asyncio
 import json
 import logging
 
@@ -15,6 +16,16 @@ preset_mode_state_topic = "climate/tydom/{id}/thermicLevel"
 preset_mode_command_topic = "climate/tydom/{id}/set_thermicLevel"
 out_temperature_state_topic = "sensor/tydom/{id}/temperature"
 action_topic = "climate/tydom/{id}/action"
+thermostat_availability_topic = "climate/tydom/{id}/availability"
+
+# How long a thermostat must be gone before it is reported as unavailable
+THERMOSTAT_GRACE_PERIOD = 30 * 60
+
+# Last published availability, running grace periods, and thermostats known to measure a temperature.
+# Shared between messages (one Boiler instance per received message).
+_availability = {}
+_lost_timers = {}
+_measures_temperature = set()
 
 # temperature = current_temperature_topic
 # setpoint= temperature_command_topic
@@ -60,6 +71,89 @@ class Boiler:
         self.current_setpoint = None
         self.current_authorization = None
         self.current_thermic_level = None
+
+    @staticmethod
+    def read_availability(entity_id, endpoint):
+        """Tell from a hub message whether a thermostat can be reached.
+
+        The hub keeps sending the last temperature of a thermostat it lost, but
+        no longer marks it "upToDate". The temperature decides, because the hub
+        can flag an endpoint in error while its values are still good, and
+        setpoints stay valid without the thermostat.
+
+        Returns None when the message says nothing about it.
+        """
+        data = {elem["name"]: elem for elem in endpoint.get("data") or []}
+        temperature = data.get("temperature")
+        if temperature is not None:
+            if temperature.get("validity") == "upToDate":
+                if temperature.get("value") is not None:
+                    _measures_temperature.add(entity_id)
+                return True
+            # Heaters without a thermostat never have a temperature
+            if temperature.get("value") is not None:
+                return False
+        if entity_id in _measures_temperature:
+            return None if temperature is None else False
+
+        if any(elem.get("validity") == "upToDate" for elem in data.values()):
+            return True
+        return False if endpoint.get("error", 0) != 0 else None
+
+    @staticmethod
+    def update_availability(entity_id, name, endpoint, mqtt):
+        """Publish whether a thermostat can be reached.
+
+        Back at once, but gone only after THERMOSTAT_GRACE_PERIOD without
+        interruption: a missed radio message is not an outage.
+        """
+        available = Boiler.read_availability(entity_id, endpoint)
+        if available is None:
+            return
+
+        if available:
+            timer = _lost_timers.pop(entity_id, None)
+            if timer is not None:
+                timer.cancel()
+            if _availability.get(entity_id) is False:
+                logger.info("Thermostat %s is available again", name)
+            _availability[entity_id] = True
+        elif _availability.get(entity_id) is not False:
+            if entity_id not in _lost_timers:
+                logger.info(
+                    "Thermostat %s: the hub has no current temperature, "
+                    "unavailable in %d min if this lasts",
+                    name,
+                    THERMOSTAT_GRACE_PERIOD // 60,
+                )
+                _lost_timers[entity_id] = asyncio.get_running_loop().call_later(
+                    THERMOSTAT_GRACE_PERIOD, Boiler._set_lost, entity_id, name, mqtt
+                )
+        Boiler._publish_availability(entity_id, mqtt)
+
+    @staticmethod
+    def _set_lost(entity_id, name, mqtt):
+        _lost_timers.pop(entity_id, None)
+        _availability[entity_id] = False
+        logger.warning(
+            "Thermostat %s is unavailable: no temperature for %d min "
+            "(batteries, radio range?)",
+            name,
+            THERMOSTAT_GRACE_PERIOD // 60,
+        )
+        Boiler._publish_availability(entity_id, mqtt)
+
+    @staticmethod
+    def _publish_availability(entity_id, mqtt):
+        # Unknown right after a start with a lost thermostat: the broker still
+        # holds what was published before
+        if entity_id in _availability and mqtt is not None:
+            mqtt.mqtt_client.publish(
+                thermostat_availability_topic.format(id=entity_id),
+                "online" if _availability[entity_id] else "offline",
+                qos=1,
+                retain=True,
+            )
 
     async def setup(self):
         self.config = {}
@@ -117,6 +211,9 @@ class Boiler:
                 id=self.id
             )
             self.config["action_topic"] = action_topic.format(id=self.id)
+            self.config["availability_topic"] = thermostat_availability_topic.format(
+                id=self.id
+            )
 
         self.config["unique_id"] = self.id
         self.config["device"] = self.device
