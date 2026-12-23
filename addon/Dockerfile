@@ -3,7 +3,7 @@
 # To release an update: change TYDOM2MQTT_REF here and "version" in config.yaml.
 FROM python:3.11-alpine3.22
 
-ARG TYDOM2MQTT_REF=cd38bcc35345ed879103d37f050e1a3e5e09d6c1
+ARG TYDOM2MQTT_REF=3658297f70a4ffc81d0f6096b5897970bed074c3
 
 RUN apk upgrade --no-cache
 

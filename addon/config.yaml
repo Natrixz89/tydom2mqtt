@@ -3,7 +3,7 @@
 ########## GENERAL SETTINGS ######################################################################################################
 name: tydom2mqtt (all fixes)
 # No "image": Home Assistant builds the Dockerfile of this folder
-version: 3.6.0-fixes.2
+version: 3.6.0-fixes.3
 slug: tydom2mqtt
 description: Deltadore Tydom to MQTT Bridge
 # 32-bit architectures (armhf, armv7, i386) are no longer supported by Home Assistant since 2025.12
